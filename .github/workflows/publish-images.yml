@@ -29,10 +29,25 @@ jobs:
         include:
           - image: blumix
             dockerfile: Dockerfile
+            repo: blumix
+            source_ref: main
+            artifact_path: /blumix/build/kernel.iso
+            asset_pattern: blumix-{version}.iso
+            prepare_cmd: make
           - image: blumix-snes
             dockerfile: Dockerfile.snes
+            repo: blumix-snes
+            source_ref: develop
+            artifact_path: /blumix-snes/blumix.sfc
+            asset_pattern: blumix-snes-{version}.sfc
+            prepare_cmd: ""
           - image: blumix-esp
             dockerfile: Dockerfile.esp
+            repo: blumix-esp
+            source_ref: develop
+            artifact_path: /blumix-esp/build-qemu/flash_image.bin
+            asset_pattern: blumix-esp-{version}-flash_image.bin
+            prepare_cmd: make qemu-image
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -75,6 +90,7 @@ jobs:
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
 
       - name: Build and push
+        id: build
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -85,3 +101,19 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=${{ matrix.image }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+          IMAGE: ${{ matrix.image }}
+          GHCR_OWNER: ${{ steps.ghcr.outputs.owner }}
+          IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
+          TARGET_REPO: BLUMIX-OS/${{ matrix.repo }}
+          SOURCE_REF: ${{ matrix.source_ref }}
+          ARTIFACT_PATH: ${{ matrix.artifact_path }}
+          ASSET_PATTERN: ${{ matrix.asset_pattern }}
+          PREPARE_CMD: ${{ matrix.prepare_cmd }}
+          NOTES_TEMPLATE: .github/release-notes/${{ matrix.image }}.md
+          DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USERNAME }}
+        run: bash .github/scripts/publish-release.sh

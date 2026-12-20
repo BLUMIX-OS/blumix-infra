@@ -16,6 +16,18 @@ blumix-esp    Dockerfile.esp   BLUMIX-OS/blumix-esp     Zephyr/ESP32 + Espressif
 
 All images target linux/amd64.
 
+Each published version also creates a GitHub release in the corresponding
+project repository (BLUMIX-OS/blumix, BLUMIX-OS/blumix-snes, or
+BLUMIX-OS/blumix-esp) with an English README and the project's build artifact
+extracted from the Docker image (<version> is the tag without the leading
+"v"; for example, tag v0.1.0 produces 0.1.0):
+
+  Image         Release asset
+  ------------  ------------------------------------------
+  blumix        blumix-<version>.iso
+  blumix-snes   blumix-snes-<version>.sfc
+  blumix-esp    blumix-esp-<version>-flash_image.bin
+
 Images are published to two registries:
 
   Docker Hub:                  <dockerhub-user>/<image>
@@ -88,25 +100,40 @@ PUBLISHING A RELEASE
 --------------------
 
 The .github/workflows/publish-images.yml workflow runs when a "v*" tag is
-pushed and publishes all three images to Docker Hub and GHCR. It can also be
-started manually from Actions > Publish Docker Images > Run workflow by
-providing a tag.
+pushed and publishes all three images to Docker Hub and GHCR. It also creates
+a GitHub release in each project repository with the image's build artifact
+and an English README (both as release body and as an attached README.md).
+It can also be started manually from Actions > Publish Docker Images > Run
+workflow by providing a tag.
 
 1. Configure these GitHub repository secrets under Settings > Secrets and
    variables > Actions > New repository secret:
 
    DOCKERHUB_USERNAME   Docker Hub user or organization
    DOCKERHUB_TOKEN      Docker Hub access token with Read & Write permissions
+   RELEASES_TOKEN       GitHub fine-grained PAT with Contents: Read and write
+                        on BLUMIX-OS/blumix, BLUMIX-OS/blumix-snes, and
+                        BLUMIX-OS/blumix-esp
 
    GHCR uses the workflow's automatically provided GITHUB_TOKEN (with the
-   packages: write permission), so no secret is needed for it.
+   packages: write permission), so no secret is needed for it. The
+   RELEASES_TOKEN is needed because GITHUB_TOKEN cannot write releases in the
+   project repositories.
 
 2. Create and push a tag:
        git tag v0.1.0
        git push origin v0.1.0
 
 3. Monitor the run in Actions. Images will be available in both registries
-   with the X.Y.Z, X.Y, and latest tags.
+   with the X.Y.Z, X.Y, and latest tags. Each run also creates or updates a
+   GitHub release tagged vX.Y.Z in the corresponding project repository with
+   the artifact (blumix-<version>.iso, blumix-snes-<version>.sfc, or
+   blumix-esp-<version>-flash_image.bin), the attached README.md, and the
+   English README as the release body. If the tag does not exist yet in the
+   project repository, it is created at main for blumix and at develop for
+   blumix-snes and blumix-esp. Pre-release tags (containing "-") are marked
+   as pre-releases. Re-running the workflow for an existing tag updates the
+   release and replaces its assets.
 
 CONTRIBUTING
 ------------
@@ -121,7 +148,9 @@ CONTRIBUTING
 3. Prerequisite: Docker. To test locally, build the affected image with
    "docker build -f <Dockerfile> -t <image> ." and run it with
    "docker run --rm -it <image>". If you add an image, update this README and
-   the matrix in .github/workflows/publish-images.yml.
+   the matrix in .github/workflows/publish-images.yml. Test the release
+   publisher script with:
+       bash .github/scripts/test-publish-release.sh
 
 4. Push your branch to your fork and open a Pull Request describing what
    changed and how you tested it. Never commit tokens or credentials.
@@ -132,7 +161,10 @@ REPOSITORY STRUCTURE
   Dockerfile                              blumix (OS) image
   Dockerfile.snes                         blumix-snes image
   Dockerfile.esp                          blumix-esp image
-  .github/workflows/publish-images.yml    build and publish on tags or on demand
+  .github/workflows/publish-images.yml    build, publish, and release on tags or on demand
+  .github/release-notes/                  English release README templates per image
+  .github/scripts/publish-release.sh      extract artifact and publish GitHub release
+  .github/scripts/test-publish-release.sh tests for the release publisher
   LICENSE                                 project license
 
 LICENSE
