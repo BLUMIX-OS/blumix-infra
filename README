@@ -11,29 +11,35 @@ IMAGES
 Image         Dockerfile       Project                  Description
 ------------  ---------------  -----------------------  -----------------------------------------------
 blumix        Dockerfile       BLUMIX-OS/blumix         OS toolchain (gcc/g++ multilib, nasm, mold, GRUB, QEMU). Default command: "make run".
-blumix-snes   Dockerfile.snes  BLUMIX-OS/blumix-snes    PVSnesLib 4.8.0 + MesenCE. Builds the ROM during image build; "make run" opens the emulator.
-blumix-esp    Dockerfile.esp   BLUMIX-OS/blumix-esp     Zephyr/ESP32 + Espressif QEMU. Runs "make setup && make" during image build; "make run" starts the simulation.
+blumix-snes   Dockerfile.snes  BLUMIX-OS/blumix-snes    PVSnesLib 4.8.0 + MesenCE. The release ROM is available under /release; "make run" opens the emulator.
+blumix-esp    Dockerfile.esp   BLUMIX-OS/blumix-esp     Zephyr/ESP32 + Espressif QEMU. Setup/build commands are configurable; "make run" starts the simulation.
 
 All images target linux/amd64.
 
-Each published version also creates a GitHub release in the corresponding
-project repository (BLUMIX-OS/blumix, BLUMIX-OS/blumix-snes, or
-BLUMIX-OS/blumix-esp) with an English README and the project's build artifact
-extracted from the Docker image (<version> is the tag without the leading
-"v"; for example, tag v0.1.0 produces 0.1.0):
+When a version tag is pushed to this repository, the workflow downloads
+matching release assets from each project repository and attaches them to the
+`blumix-infra` release. Selection uses file extensions/patterns, so source
+filenames can vary:
 
   Image         Release asset
   ------------  ------------------------------------------
-  blumix        blumix-<version>.iso
-  blumix-snes   blumix-snes-<version>.sfc
-  blumix-esp    blumix-esp-<version>-flash_image.bin
+  blumix        one .iso asset from BLUMIX-OS/blumix
+  blumix-snes   one .sfc asset from BLUMIX-OS/blumix-snes
+  blumix-esp    two *-flash.bin assets from BLUMIX-OS/blumix-esp
+
+The workflow publishes `blumix`, `blumix-snes`, and `blumix-esp`.
+The ESP image includes the two `*-flash.bin` assets from the matching
+project release: one for QEMU and one for an ESP32 device. The `.elf`
+debug executable and checksum file are not included.
+The ESP Docker image uses Python 3.12 and installs `esptool` globally at
+`/usr/local/bin/esptool`.
 
 Images are published to two registries:
 
   Docker Hub:                  <dockerhub-user>/<image>
   GitHub Container Registry:   ghcr.io/blumix-os/<image>
 
-Creating a vX.Y.Z release tag generates these image tags:
+Publishing a release with a `vX.Y.Z` tag generates these image tags:
 
   X.Y.Z   exact version (e.g. 1.2.3)
   X.Y     latest version in the series (e.g. 1.2)
@@ -77,6 +83,43 @@ QUICK START
    The BLUMIX SNES image opens a window; pass DISPLAY and the X11 socket as
    shown above. BLUMIX ESP runs in -nographic mode.
 
+MAKE COMMAND OPTIONS
+--------------------
+
+All images default to `make run` when started. Set `MAKE_RUN_COMMAND` to
+choose another Make target or command. Set it to an empty string to open a
+shell without running a command:
+
+    docker run --rm -it -e MAKE_RUN_COMMAND="make test" ghcr.io/blumix-os/blumix
+    docker run --rm -it -e MAKE_RUN_COMMAND="" ghcr.io/blumix-os/blumix
+
+You can also replace the default command directly by placing a command after
+the image name:
+
+    docker run --rm -it ghcr.io/blumix-os/blumix make test
+    docker run --rm -it ghcr.io/blumix-os/blumix-snes make format
+
+`blumix-snes` and `blumix-esp` accept build arguments to customize or skip
+their setup and build steps. The defaults are `make setup` and `make`:
+
+    docker build -f Dockerfile.snes \
+      --build-arg MAKE_SETUP_COMMAND="make setup" \
+      --build-arg MAKE_BUILD_COMMAND="make test" \
+      -t blumix-snes .
+
+Set either build argument to an empty string to skip that step. Downloaded
+release artifacts are copied into `/release` in each image. The `blumix`
+Dockerfile defaults both commands to empty. The publishing workflow also sets
+both commands to empty, so it does not compile project code while building the
+published images.
+
+The ESP Docker image is based on Python 3.12 and has the global `esptool`
+command installed. The matching release assets are kept in `/release`:
+
+    esptool --chip esp32 write-flash 0x0 /release/<esp32-flash-file>
+    qemu-system-xtensa -nographic -machine esp32 \
+      -drive file=/release/<qemu-flash-file>,if=mtd,format=raw
+
 LOCAL BUILD
 -----------
 
@@ -92,48 +135,45 @@ LOCAL BUILD
 3. Run a local image:
        docker run --rm -it blumix-snes
 
-Each Dockerfile accepts ARG values to use a different repository or ref, for
-example:
+Each Dockerfile accepts ARG values to use a different repository or ref and
+customize Make commands, for example:
        docker build -f Dockerfile.snes --build-arg BLUMIX_SNES_REF=main -t blumix-snes .
 
 PUBLISHING A RELEASE
 --------------------
 
-The .github/workflows/publish-images.yml workflow runs when a "v*" tag is
-pushed and publishes all three images to Docker Hub and GHCR. It also creates
-a GitHub release in each project repository with the image's build artifact
-and an English README (both as release body and as an attached README.md).
-It can also be started manually from Actions > Publish Docker Images > Run
-workflow by providing a tag.
+The `.github/workflows/publish-images.yml` workflow runs when a `v*` tag is
+pushed. It creates the infrastructure release, then downloads assets from the
+same tag in each project repository: one `.iso`, one `.sfc`, and exactly
+two `*-flash.bin` files for ESP. It attaches these assets to the
+infrastructure release and copies them into the corresponding Docker images
+under `/release`. It then publishes all three images to Docker Hub and GHCR
+with version, major.minor, and stable `latest` tags. All project releases
+must exist before pushing the infrastructure tag.
 
 1. Configure these GitHub repository secrets under Settings > Secrets and
    variables > Actions > New repository secret:
 
    DOCKERHUB_USERNAME   Docker Hub user or organization
    DOCKERHUB_TOKEN      Docker Hub access token with Read & Write permissions
-   RELEASES_TOKEN       GitHub fine-grained PAT with Contents: Read and write
-                        on BLUMIX-OS/blumix, BLUMIX-OS/blumix-snes, and
+   RELEASES_TOKEN       GitHub token that can read releases in
+                        BLUMIX-OS/blumix, BLUMIX-OS/blumix-snes, and
                         BLUMIX-OS/blumix-esp
 
    GHCR uses the workflow's automatically provided GITHUB_TOKEN (with the
    packages: write permission), so no secret is needed for it. The
-   RELEASES_TOKEN is needed because GITHUB_TOKEN cannot write releases in the
-   project repositories.
+   RELEASES_TOKEN is used to download assets from the project releases.
 
-2. Create and push a tag:
-       git tag v0.1.0
-       git push origin v0.1.0
+2. Publish the matching project releases first, using the same tag, then push
+   the infrastructure tag:
+
+       git tag v0.0.1
+       git push origin v0.0.1
 
 3. Monitor the run in Actions. Images will be available in both registries
-   with the X.Y.Z, X.Y, and latest tags. Each run also creates or updates a
-   GitHub release tagged vX.Y.Z in the corresponding project repository with
-   the artifact (blumix-<version>.iso, blumix-snes-<version>.sfc, or
-   blumix-esp-<version>-flash_image.bin), the attached README.md, and the
-   English README as the release body. If the tag does not exist yet in the
-   project repository, it is created at main for blumix and at develop for
-   blumix-snes and blumix-esp. Pre-release tags (containing "-") are marked
-   as pre-releases. Re-running the workflow for an existing tag updates the
-   release and replaces its assets.
+   with the X.Y.Z, X.Y, and (for stable releases) `latest` tags. Re-running
+   the workflow replaces matching source assets in the `blumix-infra`
+   release.
 
 CONTRIBUTING
 ------------
@@ -148,9 +188,7 @@ CONTRIBUTING
 3. Prerequisite: Docker. To test locally, build the affected image with
    "docker build -f <Dockerfile> -t <image> ." and run it with
    "docker run --rm -it <image>". If you add an image, update this README and
-   the matrix in .github/workflows/publish-images.yml. Test the release
-   publisher script with:
-       bash .github/scripts/test-publish-release.sh
+   the matrix in .github/workflows/publish-images.yml.
 
 4. Push your branch to your fork and open a Pull Request describing what
    changed and how you tested it. Never commit tokens or credentials.
@@ -161,10 +199,9 @@ REPOSITORY STRUCTURE
   Dockerfile                              blumix (OS) image
   Dockerfile.snes                         blumix-snes image
   Dockerfile.esp                          blumix-esp image
-  .github/workflows/publish-images.yml    build, publish, and release on tags or on demand
-  .github/release-notes/                  English release README templates per image
-  .github/scripts/publish-release.sh      extract artifact and publish GitHub release
-  .github/scripts/test-publish-release.sh tests for the release publisher
+  release-artifact/                       downloaded project release assets copied into images
+  .github/workflows/publish-images.yml    download release assets and publish images on release
+  .github/release-notes/                  English release README templates
   LICENSE                                 project license
 
 LICENSE

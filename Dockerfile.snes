@@ -35,10 +35,14 @@ RUN git clone "$BLUMIX_SNES_REPO" /blumix-snes \
     && git checkout "$BLUMIX_SNES_REF"
 
 WORKDIR /blumix-snes
+COPY release-artifact/ /release/
 
-# Download PVSnesLib + MesenCE and build the ROM at image build time, so
-# `make run` does not need network access.
-RUN make setup && make
+# Configure setup/build commands freely. Empty values skip the corresponding
+# step; override with --build-arg MAKE_SETUP_COMMAND=... / MAKE_BUILD_COMMAND=....
+ARG MAKE_SETUP_COMMAND="make setup"
+ARG MAKE_BUILD_COMMAND="make"
+RUN if [ -n "$MAKE_SETUP_COMMAND" ]; then sh -c "$MAKE_SETUP_COMMAND"; fi \
+    && if [ -n "$MAKE_BUILD_COMMAND" ]; then sh -c "$MAKE_BUILD_COMMAND"; fi
 
 # `make run` opens the MesenCE window; pass DISPLAY and the X11 socket at
 # runtime, e.g.:
@@ -47,4 +51,5 @@ RUN make setup && make
 #     -v /tmp/.X11-unix:/tmp/.X11-unix \
 #     -v "$HOME/.Xauthority:/root/.Xauthority:ro" \
 #     blumix-snes
-CMD ["make", "run"]
+ENV MAKE_RUN_COMMAND="make run"
+CMD ["sh", "-c", "if [ -n \"$MAKE_RUN_COMMAND\" ]; then exec sh -c \"$MAKE_RUN_COMMAND\"; else exec sh; fi"]

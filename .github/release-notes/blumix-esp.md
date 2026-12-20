@@ -32,18 +32,21 @@ Ctrl+A then X to exit.
 
 ## Release assets
 
-- `{{ARTIFACT_NAME}}` — merged 4 MB ESP32 flash image
-  (`build-qemu/flash_image.bin`). Boot it in Espressif QEMU:
+- The two `*-flash.bin` assets are 4 MB images: one for Espressif QEMU and
+  one for a physical ESP32. Boot the QEMU image with:
 
   ```bash
-  qemu-system-xtensa -nographic -machine esp32 -drive file={{ARTIFACT_NAME}},if=mtd,format=raw
+  qemu-system-xtensa -nographic -machine esp32 -drive file=<qemu-flash.bin>,if=mtd,format=raw
   ```
 
   Or flash it to an ESP32:
 
   ```bash
-  python -m esptool --chip esp32 write_flash 0x0 {{ARTIFACT_NAME}}
+  esptool --chip esp32 write-flash 0x0 <esp32-flash.bin>
   ```
+
+  The `.elf` asset is the linked executable with debug symbols, useful for
+  debugging and inspection. It is not the image to flash onto the device.
 
 - `README.md` — this release README.
 
