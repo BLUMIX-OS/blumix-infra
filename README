@@ -156,9 +156,8 @@ must exist before pushing the infrastructure tag.
 
    DOCKERHUB_USERNAME   Docker Hub user or organization
    DOCKERHUB_TOKEN      Docker Hub access token with Read & Write permissions
-   RELEASES_TOKEN       GitHub token that can read releases in
-                        BLUMIX-OS/blumix, BLUMIX-OS/blumix-snes, and
-                        BLUMIX-OS/blumix-esp
+   RELEASES_TOKEN       Optional GitHub token for reading private project
+                        releases; public releases use GITHUB_TOKEN as fallback
 
    GHCR uses the workflow's automatically provided GITHUB_TOKEN (with the
    packages: write permission), so no secret is needed for it. The
@@ -169,6 +168,9 @@ must exist before pushing the infrastructure tag.
 
        git tag v0.0.1
        git push origin v0.0.1
+
+   To retry an existing tag, run Actions > Publish Docker Images and enter
+   the existing tag (for example, `v0.0.1`).
 
 3. Monitor the run in Actions. Images will be available in both registries
    with the X.Y.Z, X.Y, and (for stable releases) `latest` tags. Re-running

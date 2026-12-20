@@ -4,6 +4,12 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish (e.g. v0.0.1)"
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -23,7 +29,7 @@ jobs:
       - name: Create release for pushed tag
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           set -euo pipefail
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
@@ -61,8 +67,8 @@ jobs:
 
       - name: Download artifact from matching project release
         env:
-          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
-          TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN || secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag || github.ref_name }}
           SOURCE_REPO: ${{ matrix.repo }}
           ARTIFACT_PATTERN: ${{ matrix.artifact_pattern }}
           EXPECTED_ARTIFACTS: ${{ matrix.expected_artifacts }}
@@ -79,7 +85,7 @@ jobs:
       - name: Attach source artifact to infrastructure release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           mapfile -t assets < <(find release-artifact -maxdepth 1 -type f ! -name .gitkeep -print)
           gh release upload "$TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --clobber
@@ -112,9 +118,9 @@ jobs:
             docker.io/${{ secrets.DOCKERHUB_USERNAME }}/${{ matrix.image }}
             ghcr.io/${{ steps.ghcr.outputs.owner }}/${{ matrix.image }}
           tags: |
-            type=semver,pattern={{version}},value=${{ github.ref_name }}
-            type=semver,pattern={{major}}.{{minor}},value=${{ github.ref_name }}
-            type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}
+            type=semver,pattern={{version}},value=${{ inputs.tag || github.ref_name }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ inputs.tag || github.ref_name }}
+            type=raw,value=latest,enable=${{ !contains(inputs.tag || github.ref_name, '-') }}
           labels: |
             org.opencontainers.image.title=${{ matrix.image }}
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
