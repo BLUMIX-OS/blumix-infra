@@ -1,0 +1,141 @@
+BLUMIX Infra
+============
+
+This repository contains the Docker environments for BLUMIX-OS. Each image
+isolates a project's toolchain and dependencies so you can build, run, and
+test it without installing everything on your machine.
+
+IMAGES
+------
+
+Image         Dockerfile       Project                  Description
+------------  ---------------  -----------------------  -----------------------------------------------
+blumix        Dockerfile       BLUMIX-OS/blumix         OS toolchain (gcc/g++ multilib, nasm, mold, GRUB, QEMU). Default command: "make run".
+blumix-snes   Dockerfile.snes  BLUMIX-OS/blumix-snes    PVSnesLib 4.8.0 + MesenCE. Builds the ROM during image build; "make run" opens the emulator.
+blumix-esp    Dockerfile.esp   BLUMIX-OS/blumix-esp     Zephyr/ESP32 + Espressif QEMU. Runs "make setup && make" during image build; "make run" starts the simulation.
+
+All images target linux/amd64.
+
+Images are published to two registries:
+
+  Docker Hub:                  <dockerhub-user>/<image>
+  GitHub Container Registry:   ghcr.io/blumix-os/<image>
+
+Creating a vX.Y.Z release tag generates these image tags:
+
+  X.Y.Z   exact version (e.g. 1.2.3)
+  X.Y     latest version in the series (e.g. 1.2)
+  latest  stable releases only (tag name does not contain "-")
+
+QUICK START
+-----------
+
+1. Install Docker:
+   https://docs.docker.com/get-docker/
+
+2. Pull an image from either registry (replace <dockerhub-user> with the
+   Docker Hub user or organization configured for this repository):
+
+   GitHub Container Registry:
+       docker pull ghcr.io/blumix-os/blumix
+       docker pull ghcr.io/blumix-os/blumix-snes
+       docker pull ghcr.io/blumix-os/blumix-esp
+
+   Docker Hub:
+       docker pull <dockerhub-user>/blumix
+       docker pull <dockerhub-user>/blumix-snes
+       docker pull <dockerhub-user>/blumix-esp
+
+3. Run an environment. Use "latest" or pin a version, for example
+   "ghcr.io/blumix-os/blumix-snes:1.2.3".
+
+   BLUMIX OS:
+       docker run --rm -it ghcr.io/blumix-os/blumix
+
+   BLUMIX SNES (opens MesenCE; requires X11):
+       docker run --rm -it \
+         -e DISPLAY="$DISPLAY" \
+         -v /tmp/.X11-unix:/tmp/.X11-unix \
+         -v "$HOME/.Xauthority:/root/.Xauthority:ro" \
+         ghcr.io/blumix-os/blumix-snes
+
+   BLUMIX ESP (QEMU in -nographic mode):
+       docker run --rm -it ghcr.io/blumix-os/blumix-esp
+
+   The BLUMIX SNES image opens a window; pass DISPLAY and the X11 socket as
+   shown above. BLUMIX ESP runs in -nographic mode.
+
+LOCAL BUILD
+-----------
+
+1. Clone the repository:
+       git clone https://github.com/BLUMIX-OS/blumix-infra.git
+       cd blumix-infra
+
+2. Build the images:
+       docker build -f Dockerfile -t blumix .
+       docker build -f Dockerfile.snes -t blumix-snes .
+       docker build -f Dockerfile.esp -t blumix-esp .
+
+3. Run a local image:
+       docker run --rm -it blumix-snes
+
+Each Dockerfile accepts ARG values to use a different repository or ref, for
+example:
+       docker build -f Dockerfile.snes --build-arg BLUMIX_SNES_REF=main -t blumix-snes .
+
+PUBLISHING A RELEASE
+--------------------
+
+The .github/workflows/publish-images.yml workflow runs when a "v*" tag is
+pushed and publishes all three images to Docker Hub and GHCR. It can also be
+started manually from Actions > Publish Docker Images > Run workflow by
+providing a tag.
+
+1. Configure these GitHub repository secrets under Settings > Secrets and
+   variables > Actions > New repository secret:
+
+   DOCKERHUB_USERNAME   Docker Hub user or organization
+   DOCKERHUB_TOKEN      Docker Hub access token with Read & Write permissions
+
+   GHCR uses the workflow's automatically provided GITHUB_TOKEN (with the
+   packages: write permission), so no secret is needed for it.
+
+2. Create and push a tag:
+       git tag v0.1.0
+       git push origin v0.1.0
+
+3. Monitor the run in Actions. Images will be available in both registries
+   with the X.Y.Z, X.Y, and latest tags.
+
+CONTRIBUTING
+------------
+
+1. Fork the repository and clone your fork:
+       git clone https://github.com/<your-username>/blumix-infra.git
+       cd blumix-infra
+
+2. Create a branch for your change:
+       git checkout -b my-change
+
+3. Prerequisite: Docker. To test locally, build the affected image with
+   "docker build -f <Dockerfile> -t <image> ." and run it with
+   "docker run --rm -it <image>". If you add an image, update this README and
+   the matrix in .github/workflows/publish-images.yml.
+
+4. Push your branch to your fork and open a Pull Request describing what
+   changed and how you tested it. Never commit tokens or credentials.
+
+REPOSITORY STRUCTURE
+--------------------
+
+  Dockerfile                              blumix (OS) image
+  Dockerfile.snes                         blumix-snes image
+  Dockerfile.esp                          blumix-esp image
+  .github/workflows/publish-images.yml    build and publish on tags or on demand
+  LICENSE                                 project license
+
+LICENSE
+-------
+
+See the LICENSE file.

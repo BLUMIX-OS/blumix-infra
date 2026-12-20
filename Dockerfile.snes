@@ -1,0 +1,50 @@
+# SNES build/run environment for BLUMIX-OS/blumix-snes.
+# PVSnesLib 4.8.0 needs glibc >= 2.38 (trixie has 2.41) and its toolchain
+# is x86_64-only, so this image targets linux/amd64.
+FROM --platform=linux/amd64 debian:trixie-slim
+
+ARG BLUMIX_SNES_REPO=https://github.com/BLUMIX-OS/blumix-snes.git
+ARG BLUMIX_SNES_REF=develop
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# Toolchain: make/curl/unzip for the Makefile setup targets, cmake +
+# clang-format for `make format`, SDL2 + Mesa (EGL/OpenGL) and audio
+# libraries for MesenCE.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        curl \
+        unzip \
+        git \
+        make \
+        cmake \
+        clang-format \
+        libsdl2-2.0-0 \
+        libgl1 \
+        libegl1 \
+        libgles2 \
+        libicu76 \
+        libfontconfig1 \
+        fonts-dejavu-core \
+        xvfb \
+        xauth \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN git clone "$BLUMIX_SNES_REPO" /blumix-snes \
+    && cd /blumix-snes \
+    && git checkout "$BLUMIX_SNES_REF"
+
+WORKDIR /blumix-snes
+
+# Download PVSnesLib + MesenCE and build the ROM at image build time, so
+# `make run` does not need network access.
+RUN make setup && make
+
+# `make run` opens the MesenCE window; pass DISPLAY and the X11 socket at
+# runtime, e.g.:
+#   docker run --rm -it \
+#     -e DISPLAY="$DISPLAY" \
+#     -v /tmp/.X11-unix:/tmp/.X11-unix \
+#     -v "$HOME/.Xauthority:/root/.Xauthority:ro" \
+#     blumix-snes
+CMD ["make", "run"]
