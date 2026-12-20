@@ -25,7 +25,10 @@ case "${1:-}" in
   pull) exit 0 ;;
   rm) exit 0 ;;
   create) printf 'fake-container-id\n' ;;
-  start) exit 0 ;;
+  start)
+    [ "${STUB_FAIL_START:-0}" = "1" ] && exit 1
+    exit 0
+    ;;
   cp)
     if [ "${STUB_FAIL_CP:-0}" != "1" ]; then
       dest="${3:?}"
@@ -196,8 +199,79 @@ test_missing_artifact() {
   echo "PASS: missing artifact"
 }
 
+test_failed_prepare_command() {
+  new_case
+  if run_publish STUB_FAIL_START=1 >/dev/null 2>&1; then
+    fail "failed prepare command should fail"
+  fi
+
+  assert_no_log_match "docker cp"
+  assert_no_log_match "gh release create"
+  assert_no_log_match "gh release edit"
+  assert_no_log_match "gh release upload"
+
+  echo "PASS: failed prepare command"
+}
+
+test_real_templates() {
+  local repo_root image artifact_path asset_pattern prepare_cmd usage asset_name notes
+  repo_root="$(cd "$SCRIPT_DIR/../.." && pwd)"
+
+  for image in blumix blumix-snes blumix-esp; do
+    case "$image" in
+      blumix)
+        artifact_path="/blumix/build/kernel.iso"
+        asset_pattern="blumix-{version}.iso"
+        prepare_cmd="make"
+        ;;
+      blumix-snes)
+        artifact_path="/blumix-snes/blumix.sfc"
+        asset_pattern="blumix-snes-{version}.sfc"
+        prepare_cmd=""
+        ;;
+      blumix-esp)
+        artifact_path="/blumix-esp/build-qemu/flash_image.bin"
+        asset_pattern="blumix-esp-{version}-flash_image.bin"
+        prepare_cmd="make qemu-image"
+        ;;
+    esac
+
+    asset_name="$(printf '%s' "$asset_pattern" | sed 's/{version}/0.1.0/g')"
+
+    new_case
+    run_publish \
+      IMAGE="$image" \
+      TARGET_REPO="BLUMIX-OS/$image" \
+      ARTIFACT_PATH="$artifact_path" \
+      ASSET_PATTERN="$asset_pattern" \
+      PREPARE_CMD="$prepare_cmd" \
+      NOTES_TEMPLATE="$repo_root/.github/release-notes/$image.md" \
+      DOCKERHUB_USER="blumix-user"
+
+    notes="$CASE_DIR/release-notes.md"
+    [ -s "$notes" ] || fail "missing rendered notes for $image"
+    if grep -Fq '{{' "$notes"; then
+      fail "unresolved placeholder in $image template"
+    fi
+    grep -Fq "docker pull ghcr.io/blumix-os/${image}:0.1.0" "$notes" || fail "missing GHCR pull in $image template"
+    grep -Fq "docker pull blumix-user/${image}:0.1.0" "$notes" || fail "missing Docker Hub pull in $image template"
+    grep -Fq "docker run --rm -it" "$notes" || fail "missing docker run in $image template"
+
+    case "$image" in
+      blumix) usage="qemu-system-i386 -cdrom ${asset_name} -no-reboot -no-shutdown" ;;
+      blumix-snes) usage="SNES ROM" ;;
+      blumix-esp) usage="esptool --chip esp32 write_flash 0x0 ${asset_name}" ;;
+    esac
+    grep -Fq "$usage" "$notes" || fail "missing artifact usage for $image"
+  done
+
+  echo "PASS: real templates"
+}
+
 test_stable_new_release
 test_existing_prerelease
 test_no_prepare_command
 test_missing_token
 test_missing_artifact
+test_failed_prepare_command
+test_real_templates
