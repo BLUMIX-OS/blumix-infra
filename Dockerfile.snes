@@ -1,10 +1,10 @@
-# SNES build/run environment for BLUMIX-OS/blumix-snes.
+# SNES devkitblumix build environment for BLUMIX-OS/blumix-snes.
 # PVSnesLib 4.8.0 needs glibc >= 2.38 (trixie has 2.41) and its toolchain
 # is x86_64-only, so this image targets linux/amd64.
 FROM --platform=linux/amd64 debian:trixie-slim
 
 ARG BLUMIX_SNES_REPO=https://github.com/BLUMIX-OS/blumix-snes.git
-ARG BLUMIX_SNES_REF=develop
+ARG BLUMIX_SNES_REF=main
 
 ENV DEBIAN_FRONTEND=noninteractive
 
@@ -30,26 +30,45 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         xauth \
     && rm -rf /var/lib/apt/lists/*
 
-RUN git clone "$BLUMIX_SNES_REPO" /blumix-snes \
+RUN git clone --recurse-submodules "$BLUMIX_SNES_REPO" /blumix-snes \
     && cd /blumix-snes \
-    && git checkout "$BLUMIX_SNES_REF"
+    && git checkout "$BLUMIX_SNES_REF" \
+    && git submodule update --init --recursive
 
 WORKDIR /blumix-snes
 COPY release-artifact/ /release/
 
-# Configure setup/build commands freely. Empty values skip the corresponding
-# step; override with --build-arg MAKE_SETUP_COMMAND=... / MAKE_BUILD_COMMAND=....
+# Expose a Blumix SNES checkout to standalone distro Makefiles; they include
+# $(BLUMIX_HOME)/devkitblumix/snes_rules.mk and select optional libraries (e.g.
+# console_drv) with LIBS, or none at all with `LIBS :=`.
+ENV BLUMIX_HOME=/blumix-snes
+ENV PVSNESLIB_HOME=/blumix-snes/pvsneslib
+
+# Setup downloads PVSnesLib and MesenCE into /blumix-snes. The build compiles
+# the builtin devkitblumix example; both commands can be overridden with
+# --build-arg and skipped with an empty value.
 ARG MAKE_SETUP_COMMAND="make setup"
 ARG MAKE_BUILD_COMMAND="make"
 RUN if [ -n "$MAKE_SETUP_COMMAND" ]; then sh -c "$MAKE_SETUP_COMMAND"; fi \
-    && if [ -n "$MAKE_BUILD_COMMAND" ]; then sh -c "$MAKE_BUILD_COMMAND"; fi
+    && if [ -n "$MAKE_BUILD_COMMAND" ]; then sh -c "$MAKE_BUILD_COMMAND"; fi \
+    && if [ -d /blumix-snes/mesence ]; then printf '{}\n' > /blumix-snes/mesence/settings.json; fi
 
-# `make run` opens the MesenCE window; pass DISPLAY and the X11 socket at
-# runtime, e.g.:
-#   docker run --rm -it \
-#     -e DISPLAY="$DISPLAY" \
+# Projects following the example layout can be mounted or copied to /project.
+# The entrypoint never runs builtin examples by itself: RULES is required and
+# DIRECTORY defaults to . (both can be env vars or image arguments).
+COPY snes-entrypoint.sh /usr/local/bin/snes-entrypoint.sh
+RUN chmod +x /usr/local/bin/snes-entrypoint.sh
+RUN mkdir -p /project
+WORKDIR /project
+
+# Examples:
+#   docker run --rm -v "$PWD:/project" blumix-snes DIRECTORY=. RULES=build
+#   docker run --rm -v "$PWD:/project" blumix-snes DIRECTORY=. RULES=build,run
+#   docker run --rm -v "$PWD:/project" blumix-snes DIRECTORY=. RULES=run,clean
+# HEADLESS defaults to 1 (no window). For the MesenCE window pass HEADLESS=0,
+# DISPLAY, and the X11 socket:
+#   docker run --rm -it -v "$PWD:/project" -e DISPLAY="$DISPLAY" \
 #     -v /tmp/.X11-unix:/tmp/.X11-unix \
 #     -v "$HOME/.Xauthority:/root/.Xauthority:ro" \
-#     blumix-snes
-ENV MAKE_RUN_COMMAND="make run"
-CMD ["sh", "-c", "if [ -n \"$MAKE_RUN_COMMAND\" ]; then exec sh -c \"$MAKE_RUN_COMMAND\"; else exec sh; fi"]
+#     blumix-snes DIRECTORY=. RULES=build,run HEADLESS=0
+ENTRYPOINT ["/usr/local/bin/snes-entrypoint.sh"]

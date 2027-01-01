@@ -11,7 +11,7 @@ IMAGES
 Image         Dockerfile       Project                  Description
 ------------  ---------------  -----------------------  -----------------------------------------------
 blumix        Dockerfile       BLUMIX-OS/blumix         OS toolchain (gcc/g++ multilib, nasm, mold, GRUB, QEMU). Default command: "make run".
-blumix-snes   Dockerfile.snes  BLUMIX-OS/blumix-snes    PVSnesLib 4.8.0 + MesenCE. The release ROM is available under /release; "make run" opens the emulator.
+blumix-snes   Dockerfile.snes  BLUMIX-OS/blumix-snes    devkitblumix environment (PVSnesLib 4.8.0 + MesenCE) with BLUMIX_HOME preset. Builds/runs mounted projects via DIRECTORY/RULES; the release libs.tar.gz is under /release.
 blumix-esp    Dockerfile.esp   BLUMIX-OS/blumix-esp     Zephyr/ESP32 + Espressif QEMU. Setup/build commands are configurable; "make run" starts the simulation.
 
 All images target linux/amd64.
@@ -24,10 +24,12 @@ filenames can vary:
   Image         Release asset
   ------------  ------------------------------------------
   blumix        one .iso asset from BLUMIX-OS/blumix
-  blumix-snes   one .sfc asset from BLUMIX-OS/blumix-snes
+  blumix-snes   one libs.tar.gz asset from BLUMIX-OS/blumix-snes
   blumix-esp    two *-flash.bin assets from BLUMIX-OS/blumix-esp
 
 The workflow publishes `blumix`, `blumix-snes`, and `blumix-esp`.
+`blumix-snes` releases publish `libs.tar.gz` (the kernel and compiled library
+objects) starting with v0.0.2; v0.0.1 was re-released using the same format.
 The ESP image includes the two `*-flash.bin` assets from the matching
 project release: one for QEMU and one for an ESP32 device. The `.elf`
 debug executable and checksum file are not included.
@@ -70,25 +72,59 @@ QUICK START
    BLUMIX OS:
        docker run --rm -it ghcr.io/blumix-os/blumix
 
-   BLUMIX SNES (opens MesenCE; requires X11):
+   BLUMIX SNES (builds a local devkitblumix project):
        docker run --rm -it \
-         -e DISPLAY="$DISPLAY" \
-         -v /tmp/.X11-unix:/tmp/.X11-unix \
-         -v "$HOME/.Xauthority:/root/.Xauthority:ro" \
-         ghcr.io/blumix-os/blumix-snes
+         -v "$PWD:/project" \
+         ghcr.io/blumix-os/blumix-snes DIRECTORY=. RULES=build
+
+   BLUMIX SNES (builds and runs headlessly, then cleans):
+       docker run --rm -it \
+         -v "$PWD:/project" \
+         ghcr.io/blumix-os/blumix-snes DIRECTORY=. RULES=build,run,clean
 
    BLUMIX ESP (QEMU in -nographic mode):
        docker run --rm -it ghcr.io/blumix-os/blumix-esp
 
-   The BLUMIX SNES image opens a window; pass DISPLAY and the X11 socket as
-   shown above. BLUMIX ESP runs in -nographic mode.
+   The BLUMIX SNES image includes a `blumix-snes` checkout, PVSnesLib, and
+   MesenCE with `BLUMIX_HOME=/blumix-snes` and
+   `PVSNESLIB_HOME=/blumix-snes/pvsneslib` preset. A project copied or mounted
+   into `/project` must follow the devkitblumix example layout (a `Makefile`
+   including `$(BLUMIX_HOME)/devkitblumix/snes_rules.mk` and its `src/`
+   sources). `DIRECTORY` defaults to `.` inside `/project`; `RULES` is required
+   and has no fallback. Unknown rules, missing rules, or a missing directory or
+   `Makefile` fail immediately. Builtin examples are never run automatically.
+
+   `RULES` is an ordered comma-separated list of `build`, `run`, and `clean`.
+   Select optional libraries such as `console_drv` with `LIBS` in the project
+   Makefile, or use `LIBS :=` to build without drivers.
+
+   `HEADLESS` defaults to `1`, so `run` uses MesenCE's headless test runner
+   with `scripts/headless.lua` and no window. Pass `HEADLESS=0` (as an argument
+   or environment variable) to run the windowed MesenCE. Windowed mode requires
+   `DISPLAY` and the X11 socket to be mounted; the entrypoint validates the
+   local X11 socket before launching MesenCE:
+
+       docker run --rm -it \
+         -v "$PWD:/project" \
+         -e DISPLAY="$DISPLAY" \
+         -v /tmp/.X11-unix:/tmp/.X11-unix \
+         -v "$HOME/.Xauthority:/root/.Xauthority:ro" \
+         ghcr.io/blumix-os/blumix-snes \
+         DIRECTORY=. RULES=build,run HEADLESS=0
+
+   `HEADLESS` may also be set with `-e HEADLESS=0`. If `/dev/dri` is not
+   passed into the container, the entrypoint enables Mesa software rendering
+   (`LIBGL_ALWAYS_SOFTWARE=1`) so the window still opens. To use GPU rendering,
+   add `--device /dev/dri`.
+
+   BLUMIX ESP runs in -nographic mode.
 
 MAKE COMMAND OPTIONS
 --------------------
 
-All images default to `make run` when started. Set `MAKE_RUN_COMMAND` to
-choose another Make target or command. Set it to an empty string to open a
-shell without running a command:
+The `blumix` and `blumix-esp` images default to `make run`. Set
+`MAKE_RUN_COMMAND` to choose another Make target or command. Set it to an
+empty string to open a shell without running a command:
 
     docker run --rm -it -e MAKE_RUN_COMMAND="make test" ghcr.io/blumix-os/blumix
     docker run --rm -it -e MAKE_RUN_COMMAND="" ghcr.io/blumix-os/blumix
@@ -97,7 +133,13 @@ You can also replace the default command directly by placing a command after
 the image name:
 
     docker run --rm -it ghcr.io/blumix-os/blumix make test
-    docker run --rm -it ghcr.io/blumix-os/blumix-snes make format
+
+The `blumix-snes` entrypoint accepts `DIRECTORY` and `RULES` either as
+environment variables (`-e DIRECTORY=/project -e RULES=build`) or as arguments
+after the image name (`DIRECTORY=. RULES=build`). An arbitrary explicit command
+after the image name is also possible, for example `blumix-snes sh`. The older
+`MAKE_RUN_COMMAND` override remains supported: set it to a command to execute
+or to an empty string to open a shell.
 
 `blumix-snes` and `blumix-esp` accept build arguments to customize or skip
 their setup and build steps. The defaults are `make setup` and `make`:
@@ -109,9 +151,10 @@ their setup and build steps. The defaults are `make setup` and `make`:
 
 Set either build argument to an empty string to skip that step. Downloaded
 release artifacts are copied into `/release` in each image. The `blumix`
-Dockerfile defaults both commands to empty. The publishing workflow also sets
-both commands to empty, so it does not compile project code while building the
-published images.
+Dockerfile defaults both commands to empty. The publishing workflow sets
+`MAKE_BUILD_COMMAND=` for every image so it does not compile project code while
+building the published images; it keeps `MAKE_SETUP_COMMAND=make setup` for
+`blumix-snes` so the published image includes PVSnesLib and MesenCE.
 
 The ESP Docker image is based on Python 3.12 and has the global `esptool`
 command installed. The matching release assets are kept in `/release`:
@@ -132,8 +175,10 @@ LOCAL BUILD
        docker build -f Dockerfile.snes -t blumix-snes .
        docker build -f Dockerfile.esp -t blumix-esp .
 
-3. Run a local image:
-       docker run --rm -it blumix-snes
+3. Run a local image, for example building a project:
+       docker run --rm -it \
+         -v "$PWD:/project" \
+         blumix-snes DIRECTORY=. RULES=build
 
 Each Dockerfile accepts ARG values to use a different repository or ref and
 customize Make commands, for example:
@@ -144,8 +189,8 @@ PUBLISHING A RELEASE
 
 The `.github/workflows/publish-images.yml` workflow runs when a `v*` tag is
 pushed. It creates the infrastructure release, then downloads assets from the
-same tag in each project repository: one `.iso`, one `.sfc`, and exactly
-two `*-flash.bin` files for ESP. It attaches these assets to the
+same tag in each project repository: one `.iso`, one `libs.tar.gz`, and
+exactly two `*-flash.bin` files for ESP. It attaches these assets to the
 infrastructure release and copies them into the corresponding Docker images
 under `/release`. It then publishes all three images to Docker Hub and GHCR
 with version, major.minor, and stable `latest` tags. All project releases

@@ -51,16 +51,19 @@ jobs:
             repo: BLUMIX-OS/blumix
             artifact_pattern: "*.iso"
             expected_artifacts: 1
+            make_setup_command: ""
           - image: blumix-snes
             dockerfile: Dockerfile.snes
             repo: BLUMIX-OS/blumix-snes
-            artifact_pattern: "*.sfc"
+            artifact_pattern: "libs.tar.gz"
             expected_artifacts: 1
+            make_setup_command: "make setup"
           - image: blumix-esp
             dockerfile: Dockerfile.esp
             repo: BLUMIX-OS/blumix-esp
             artifact_pattern: "*-flash.bin"
             expected_artifacts: 2
+            make_setup_command: ""
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -132,7 +135,7 @@ jobs:
           context: .
           file: ./${{ matrix.dockerfile }}
           build-args: |
-            MAKE_SETUP_COMMAND=
+            MAKE_SETUP_COMMAND=${{ matrix.make_setup_command }}
             MAKE_BUILD_COMMAND=
           platforms: linux/amd64
           push: true

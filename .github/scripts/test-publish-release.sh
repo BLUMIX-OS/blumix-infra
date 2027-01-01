@@ -153,16 +153,16 @@ test_no_prepare_command() {
     TAG=v1.2.3 \
     IMAGE=blumix-snes \
     TARGET_REPO=BLUMIX-OS/blumix-snes \
-    SOURCE_REF=develop \
-    ARTIFACT_PATH=/blumix-snes/blumix.sfc \
-    ASSET_PATTERN='blumix-snes-{version}.sfc' \
+    SOURCE_REF=main \
+    ARTIFACT_PATH=/release/libs.tar.gz \
+    ASSET_PATTERN='libs.tar.gz' \
     PREPARE_CMD=
 
   assert_log_line "docker create --name release-extract-blumix-snes ghcr.io/blumix-os/blumix-snes@sha256:abc123"
   assert_no_log_match "docker start"
   assert_no_log_match "sh -c"
-  assert_log_line "docker cp release-extract-blumix-snes:/blumix-snes/blumix.sfc release-assets/blumix-snes-1.2.3.sfc"
-  assert_log_line "gh release create v1.2.3 --repo BLUMIX-OS/blumix-snes --target develop --title v1.2.3 --notes-file release-notes.md --prerelease=false release-assets/README.md release-assets/blumix-snes-1.2.3.sfc"
+  assert_log_line "docker cp release-extract-blumix-snes:/release/libs.tar.gz release-assets/libs.tar.gz"
+  assert_log_line "gh release create v1.2.3 --repo BLUMIX-OS/blumix-snes --target main --title v1.2.3 --notes-file release-notes.md --prerelease=false release-assets/README.md release-assets/libs.tar.gz"
 
   echo "PASS: no prepare command"
 }
@@ -225,8 +225,8 @@ test_real_templates() {
         prepare_cmd="make"
         ;;
       blumix-snes)
-        artifact_path="/blumix-snes/blumix.sfc"
-        asset_pattern="blumix-snes-{version}.sfc"
+        artifact_path="/release/libs.tar.gz"
+        asset_pattern="libs.tar.gz"
         prepare_cmd=""
         ;;
       blumix-esp)
@@ -259,8 +259,8 @@ test_real_templates() {
 
     case "$image" in
       blumix) usage="qemu-system-i386 -cdrom ${asset_name} -no-reboot -no-shutdown" ;;
-      blumix-snes) usage="SNES ROM" ;;
-      blumix-esp) usage="esptool --chip esp32 write_flash 0x0 ${asset_name}" ;;
+      blumix-snes) usage="libs.tar.gz" ;;
+      blumix-esp) usage="esptool --chip esp32 write-flash 0x0 <esp32-flash.bin>" ;;
     esac
     grep -Fq "$usage" "$notes" || fail "missing artifact usage for $image"
   done
