@@ -1,0 +1,9 @@
+This repository was developed by AI agents, passed by human manual
+revision.
+
+USED AGENTS:
+
+GITHUB COPILOT: GPT-6 Luna
+CODEX: GPT-6 Luna
+OPENCODE: DeepSeek Reasoning
+FREEBUFF: DeepSeek Reasoning + Beam 1.0
